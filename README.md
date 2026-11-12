@@ -42,17 +42,17 @@ scripts/run_bench.sh 50 100 200 400    # full comparison -> results/bench.csv
 prints one CSV line: `precision,N,iterations,last_update,l2_exact,max_exact,l2_ref,time_s,Mupdates_per_s`.
 For N = 400 each FP64 run takes a few minutes; lower `REPEATS` (default 3) if needed.
 
-## Results
+## Results on CPU (laptop)
 
-Intel Core i7-1260P, GNU Fortran 13.3.0, `-O3 -march=native`. Minimum time over 3 repetitions.
-Fill the MIX columns from `results/bench.csv`.
+Intel Core i7-1260P, GNU Fortran 13.3.0, `-O3 -march=native`, one core. Minimum time over 3 repetitions, one single run of
+`scripts/run_bench.sh` (`results/bench.csv`). `l2_ref` is the distance to the FP64 solution.
 
 | N | L2 error FP64 | L2 error FP32 | FP32 vs FP64 (`l2_ref`) | MIX vs FP64 (`l2_ref`) | Time FP64 (s) | Time FP32 (s) | Time MIX (s) |
 |---:|---:|---:|---:|---:|---:|---:|---:|
-| 50 | 8.02e-6 | 8.00e-6 | 1.6e-8 | | 0.0199 | 0.0121 | |
-| 100 | 2.04e-6 | 1.98e-6 | 6.3e-8 | | 0.252 | 0.139 | |
-| 200 | 5.16e-7 | 2.64e-7 | 2.5e-7 | | 4.42 | 2.31 | |
-| 400 | 1.30e-7 | 9.19e-7 | 1.05e-6 | | 110.9 | 47.7 | |
+| 50 | 8.02e-6 | 8.00e-6 | 1.6e-8 | 3.3e-17 | 0.0173 | 0.0094 | 0.0120 |
+| 100 | 2.04e-6 | 1.98e-6 | 6.3e-8 | 1.2e-16 | 0.2503 | 0.1397 | 0.1447 |
+| 200 | 5.16e-7 | 2.64e-7 | 2.5e-7 | 4.7e-16 | 4.526 | 2.223 | 2.341 |
+| 400 | 1.30e-7 | 9.19e-7 | 1.05e-6 | 1.9e-15 | 111.0 | 50.7 | 49.2 |
 
 ## How to read the results
 
@@ -90,25 +90,44 @@ Timing runs use a fixed 2000 sweeps (not converged): the point is the cost per s
 
 ### GPU results
 
-GPU model, driver, nvfortran version: _to fill_. Minimum time over 3 repetitions, 2000 sweeps.
+Kaggle notebook, NVIDIA Tesla T4 (one of the two T4 was used), driver 580.178.04 (CUDA 13.0), `nvfortran 26.9-0`
+(`-fast -acc`). The CPU baseline is **one core of the Kaggle machine** (gfortran, `-O3 -march=native`), not the laptop:
+the two machines are not compared with each other. 2000 sweeps (not converged: timing only), minimum over 3 repetitions.
 
-| N | CPU FP64, 1 core (s) | GPU FP64 loop (s) | GPU FP32 loop (s) | GPU FP64 total (s) | Speed-up FP64 | Speed-up FP32 |
-|---:|---:|---:|---:|---:|---:|---:|
-| 500 | | | | | | |
-| 1000 | | | | | | |
-| 2000 | | | | | | |
-| 4000 | | | | | | |
+Correctness (default number of sweeps, distance `l2_ref` to the CPU FP64 solution):
 
-Notes for reading the table:
-- On small grids a sweep is too short to hide the kernel launch latency; the GPU only pays off when N is large.
-- The FP32/FP64 ratio on a GPU depends strongly on the card: consumer GPUs have a much lower FP64 throughput than compute GPUs.
-  A stencil is memory-bound, so the ratio is closer to the bytes ratio (about 2×) than to the arithmetic throughput ratio.
-- The CPU baseline is a single core. For a fairer comparison, build the same source with `-acc=multicore` (all CPU cores) and report both.
+| N | GPU FP64 | GPU FP32 |
+|---:|---:|---:|
+| 100 | 1.5e-17 | 6.7e-8 |
+| 200 | 9.1e-18 | 2.4e-7 |
+
+Timing:
+
+| N | CPU FP64, 1 core (s) | GPU FP64 loop (s) | GPU FP32 loop (s) | GPU FP64 total (s) | Speed-up FP64 | Speed-up FP32 | FP32 / FP64 on GPU |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 500 | 0.522 | 0.0771 | 0.0417 | 0.0804 | 6.8 | 12.5 | 1.85 |
+| 1000 | 2.394 | 0.2228 | 0.1248 | 0.2331 | 10.7 | 19.2 | 1.79 |
+| 2000 | 16.11 | 0.8177 | 0.4291 | 0.8549 | 19.7 | 37.5 | 1.91 |
+| 4000 | 67.50 | 3.184 | 1.651 | 3.332 | 21.2 | 40.9 | 1.93 |
+
+Speed-ups are relative to the FP64 CPU on one core. "Total" includes the host/device transfers: about 4-5 % of the loop time here.
+
+What the numbers show:
+- **Correctness.** GPU FP64 reproduces the CPU FP64 solution to about 1e-17. GPU FP32 is at the same distance from FP64 as CPU FP32
+  (same order of magnitude; the last digits differ with the operation order and fused multiply-add).
+- **Memory-bound kernel.** At N = 4000 the FP64 kernel updates about 10 000 Mpoints/s. With three arrays of 8 bytes touched per point
+  (an idealised count, not a measured traffic), that is about 240 GB/s, close to the T4's memory bandwidth (about 320 GB/s from the datasheet).
+  The FP32 kernel moves 12 bytes per point and reaches a similar bandwidth. The FP32/FP64 ratio (1.9 for large N) therefore follows the byte
+  ratio, not the arithmetic throughput ratio: the T4 has a very low FP64 rate, but the stencil does not use it.
+- **Small grids.** For N = 100 and 200 with the default number of sweeps, the GPU run takes about 14 µs per sweep whatever the grid size
+  (1.15 s for 81 608 sweeps at N = 100; 4.75 s for 323 208 at N = 200): kernel launch latency dominates, so the GPU is not useful there.
+- The baseline is a single core. A comparison with all the CPU cores (`-acc=multicore`) would give a smaller speed-up and has not been done.
 
 ## Next steps
 
 - Port the mixed-precision (iterative refinement) variant to the GPU.
-- Profile with `nsys` / `ncu` and compare the achieved memory bandwidth with the card's peak.
+- Measure the real memory traffic with `nsys` / `ncu` instead of the idealised count above.
+- Add the `-acc=multicore` baseline.
 
 ## Author
 
