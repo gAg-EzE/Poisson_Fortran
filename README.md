@@ -1,7 +1,7 @@
 # Mixed-precision Jacobi solver for the 2D Poisson equation (Fortran)
 
 Fortran version of the 2D Poisson problem from my
-[poisson2d-hdf5-vtk](https://github.com/<your-username>/poisson2d-hdf5-vtk) project,
+[Poisson-2D](https://github.com/GAG-EZE/Poisson-2D) project,
 used to study what happens when the same stencil kernel runs in **FP64** (double) or **FP32** (single) precision,
 and whether a **mixed-precision** scheme can keep the FP64 accuracy while running most of the work in FP32.
 
